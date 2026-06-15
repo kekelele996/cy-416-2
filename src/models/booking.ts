@@ -1,4 +1,4 @@
-import { BookingStatus } from '@/constants/booking';
+import { BookingStatus, CancelledReason } from '@/constants/booking';
 
 export interface Booking {
   id: string;
@@ -11,8 +11,9 @@ export interface Booking {
   status: BookingStatus;
   created_at: string;
   checked_in?: boolean;
+  cancelled_reason?: CancelledReason;
 }
 
-export type BookingDraft = Omit<Booking, 'id' | 'status' | 'created_at' | 'checked_in'> & {
+export type BookingDraft = Omit<Booking, 'id' | 'status' | 'created_at' | 'checked_in' | 'cancelled_reason'> & {
   id?: string;
 };

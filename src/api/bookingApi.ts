@@ -1,6 +1,6 @@
 import { nanoid } from '@/api/id';
 import { seedBookings } from '@/api/seed';
-import { BookingStatus } from '@/constants/booking';
+import { BookingStatus, CancelledReason } from '@/constants/booking';
 import type { Booking, BookingDraft } from '@/models/booking';
 import {
   STORAGE_KEYS,
@@ -11,7 +11,7 @@ import {
   setConflictCache,
   writeCollection,
 } from '@/utils/storage';
-import { findRoomConflicts, inferBookingStatus } from '@/utils/timeRange';
+import { findRoomConflicts, inferBookingStatus, inferCancelledReason, isCheckInTimeout } from '@/utils/timeRange';
 
 export async function ensureBookingsSeeded(): Promise<Booking[]> {
   const seeded = await isSeeded();
@@ -26,10 +26,41 @@ export async function ensureBookingsSeeded(): Promise<Booking[]> {
   return existingBookings;
 }
 
+export async function releaseTimeoutBookings(): Promise<Booking[]> {
+  const bookings = await readCollection<Booking[]>(STORAGE_KEYS.bookings, []);
+  let hasChanges = false;
+  const updatedBookings = bookings.map((booking) => {
+    if (
+      booking.status !== BookingStatus.CANCELLED &&
+      !booking.checked_in &&
+      isCheckInTimeout(booking)
+    ) {
+      hasChanges = true;
+      return {
+        ...booking,
+        status: BookingStatus.CANCELLED,
+        cancelled_reason: CancelledReason.TIMEOUT,
+      };
+    }
+    return booking;
+  });
+
+  if (hasChanges) {
+    await writeCollection(STORAGE_KEYS.bookings, updatedBookings);
+  }
+
+  return updatedBookings;
+}
+
 export async function getBookings(): Promise<Booking[]> {
   await ensureBookingsSeeded();
+  await releaseTimeoutBookings();
   const bookings = await readCollection<Booking[]>(STORAGE_KEYS.bookings, seedBookings);
-  return bookings.map((booking) => ({ ...booking, status: inferBookingStatus(booking) }));
+  return bookings.map((booking) => ({
+    ...booking,
+    status: inferBookingStatus(booking),
+    cancelled_reason: inferCancelledReason(booking) ?? booking.cancelled_reason,
+  }));
 }
 
 export async function createBooking(draft: BookingDraft): Promise<Booking> {
@@ -66,8 +97,8 @@ export async function updateBooking(bookingId: string, patch: Partial<Booking>):
   return writeCollection(STORAGE_KEYS.bookings, nextBookings);
 }
 
-export async function cancelBooking(bookingId: string): Promise<Booking[]> {
-  return updateBooking(bookingId, { status: BookingStatus.CANCELLED });
+export async function cancelBooking(bookingId: string, reason: CancelledReason = CancelledReason.USER): Promise<Booking[]> {
+  return updateBooking(bookingId, { status: BookingStatus.CANCELLED, cancelled_reason: reason });
 }
 
 export async function checkInBooking(bookingId: string): Promise<Booking[]> {

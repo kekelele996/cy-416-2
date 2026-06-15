@@ -1,11 +1,12 @@
 import { CalendarOutlined, TeamOutlined } from '@ant-design/icons';
 import { Badge, Button, Progress, Space, Tag, Typography } from 'antd';
 import { Link } from 'react-router-dom';
+import { BookingStatus } from '@/constants/booking';
 import { ROOM_STATUS_CARD_HINTS, RoomStatus } from '@/constants/room';
 import type { Booking } from '@/models/booking';
 import type { Room } from '@/models/room';
 import { formatCapacity, formatRoomStatus, formatTimeRange, getRoomStatusColor } from '@/utils/formatters';
-import { isSameDay } from '@/utils/timeRange';
+import { isSameDay, sortByStartTime } from '@/utils/timeRange';
 import { EquipmentTag } from './EquipmentTag';
 
 interface RoomStatusCardProps {
@@ -15,7 +16,14 @@ interface RoomStatusCardProps {
 }
 
 export function RoomStatusCard({ room, bookings, compact = false }: RoomStatusCardProps) {
-  const todaysBookings = bookings.filter((booking) => booking.room_id === room.id && isSameDay(booking.start_time));
+  const todaysBookings = sortByStartTime(
+    bookings.filter(
+      (booking) =>
+        booking.room_id === room.id &&
+        isSameDay(booking.start_time) &&
+        booking.status !== BookingStatus.CANCELLED,
+    ),
+  );
   const utilization = Math.min(100, Math.round((todaysBookings.length / 6) * 100));
   const isDisabled = room.status !== RoomStatus.AVAILABLE;
 

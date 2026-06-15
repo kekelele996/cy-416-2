@@ -1,4 +1,4 @@
-import { BookingStatus } from './booking';
+import { BookingStatus, CancelledReason } from './booking';
 import { RoomStatus } from './room';
 
 export const PAGE_MESSAGES = {
@@ -45,4 +45,9 @@ export const BOOKING_STATUS_MESSAGES: Record<BookingStatus, string> = {
   [BookingStatus.ONGOING]: '会议进行中，可签到',
   [BookingStatus.ENDED]: '会议已结束，仅供回顾',
   [BookingStatus.CANCELLED]: '会议已取消，不占用会议室',
+};
+
+export const CANCELLED_REASON_MESSAGES: Record<CancelledReason, string> = {
+  [CancelledReason.USER]: '会议已取消，不占用会议室',
+  [CancelledReason.TIMEOUT]: '会议开始15分钟未签到，已自动释放',
 };

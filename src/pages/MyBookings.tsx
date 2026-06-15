@@ -2,12 +2,12 @@ import { Button, Form, Input, Modal, Space, Table, Tabs, Tag, Typography } from 
 import { useMemo, useState } from 'react';
 import { BookingTimeline } from '@/components/common/BookingTimeline';
 import { EmptyState } from '@/components/common/EmptyState';
-import { BOOKING_MUTABLE_STATUSES } from '@/constants/booking';
+import { BOOKING_MUTABLE_STATUSES, CancelledReason } from '@/constants/booking';
 import type { Booking } from '@/models/booking';
 import { useAuth } from '@/hooks/useAuth';
 import { useBookingStore } from '@/stores/bookingStore';
 import { useRoomStore } from '@/stores/roomStore';
-import { formatBookingStatus, formatTimeRange, getBookingStatusColor } from '@/utils/formatters';
+import { formatTimeRange, getBookingDisplayColor, getBookingDisplayStatus } from '@/utils/formatters';
 import { normalizeAttendees } from '@/utils/validators';
 
 export function MyBookings() {
@@ -43,7 +43,7 @@ export function MyBookings() {
       key: 'title',
       render: (title: string, record: Booking) => (
         <div>
-          <Typography.Text strong>{title}</Typography.Text>
+          <Typography.Text strong delete={record.cancelled_reason === CancelledReason.TIMEOUT}>{title}</Typography.Text>
           <div className="text-xs text-[var(--rf-muted)]">{roomMap.get(record.room_id)?.name ?? '未知会议室'}</div>
         </div>
       ),
@@ -55,26 +55,43 @@ export function MyBookings() {
     },
     {
       title: '状态',
-      dataIndex: 'status',
       key: 'status',
-      render: (status: Booking['status']) => <Tag color={getBookingStatusColor(status)}>{formatBookingStatus(status)}</Tag>,
+      render: (_: unknown, record: Booking) => (
+        <Tag color={getBookingDisplayColor(record)}>{getBookingDisplayStatus(record)}</Tag>
+      ),
     },
     {
       title: '操作',
       key: 'actions',
-      render: (_: unknown, record: Booking) => (
-        <Space wrap>
-          <Button size="small" disabled={!BOOKING_MUTABLE_STATUSES.includes(record.status)} onClick={() => openEdit(record)}>
-            编辑
-          </Button>
-          <Button size="small" onClick={() => checkIn(record.id)} disabled={record.checked_in}>
-            签到
-          </Button>
-          <Button danger size="small" disabled={!BOOKING_MUTABLE_STATUSES.includes(record.status)} onClick={() => cancel(record.id)}>
-            取消
-          </Button>
-        </Space>
-      ),
+      render: (_: unknown, record: Booking) => {
+        const isTimeoutReleased = record.cancelled_reason === CancelledReason.TIMEOUT;
+        return (
+          <Space wrap>
+            <Button
+              size="small"
+              disabled={!BOOKING_MUTABLE_STATUSES.includes(record.status) || isTimeoutReleased}
+              onClick={() => openEdit(record)}
+            >
+              编辑
+            </Button>
+            <Button
+              size="small"
+              onClick={() => checkIn(record.id)}
+              disabled={record.checked_in || isTimeoutReleased}
+            >
+              签到
+            </Button>
+            <Button
+              danger
+              size="small"
+              disabled={!BOOKING_MUTABLE_STATUSES.includes(record.status) || isTimeoutReleased}
+              onClick={() => cancel(record.id)}
+            >
+              取消
+            </Button>
+          </Space>
+        );
+      },
     },
   ];
 

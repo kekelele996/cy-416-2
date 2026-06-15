@@ -19,7 +19,7 @@ import {
   SunOutlined,
   ToolOutlined,
 } from '@ant-design/icons';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { Link, Route, Routes, useLocation } from 'react-router-dom';
 import { GlobalErrorBoundary } from '@/components/common/GlobalErrorBoundary';
 import { MessageBinder } from '@/components/common/MessageBinder';
@@ -42,6 +42,8 @@ const navItems = [
   { key: '/admin/rooms', icon: <ToolOutlined />, label: <Link to="/admin/rooms">管理</Link> },
 ];
 
+const STATUS_REFRESH_INTERVAL = 60000;
+
 function AppShell() {
   const location = useLocation();
   const { users, currentUser, login, isAdmin } = useAuth();
@@ -50,13 +52,41 @@ function AppShell() {
   const initializeRooms = useRoomStore((state) => state.initialize);
   const initializeBookings = useBookingStore((state) => state.initialize);
   const initializeTheme = useThemeStore((state) => state.initialize);
+  const refreshStatuses = useBookingStore((state) => state.refreshStatuses);
+  const releaseTimeout = useBookingStore((state) => state.releaseTimeout);
   const toggleTheme = useThemeStore((state) => state.toggle);
   const mode = useThemeStore((state) => state.mode);
   const tokens = useThemeStore((state) => state.tokens);
+  const releaseTimeoutRef = useRef(releaseTimeout);
+  const refreshStatusesRef = useRef(refreshStatuses);
+
+  releaseTimeoutRef.current = releaseTimeout;
+  refreshStatusesRef.current = refreshStatuses;
 
   useEffect(() => {
     void Promise.all([initializeTheme(), initializeAuth(), initializeRooms(), initializeBookings()]);
   }, [initializeAuth, initializeBookings, initializeRooms, initializeTheme]);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      void refreshStatusesRef.current();
+      void releaseTimeoutRef.current();
+    }, STATUS_REFRESH_INTERVAL);
+
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshStatusesRef.current();
+        void releaseTimeoutRef.current();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, []);
 
   const selectedKey = useMemo(() => {
     const matched = navItems.find((item) => location.pathname.startsWith(item.key));

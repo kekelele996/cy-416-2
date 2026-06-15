@@ -1,5 +1,13 @@
 import dayjs from 'dayjs';
-import { BOOKING_STATUS_COLORS, BOOKING_STATUS_LABELS, BookingStatus } from '@/constants/booking';
+import {
+  BOOKING_STATUS_COLORS,
+  BOOKING_STATUS_LABELS,
+  BookingStatus,
+  CANCELLED_REASON_COLORS,
+  CANCELLED_REASON_LABELS,
+  CancelledReason,
+} from '@/constants/booking';
+import type { Booking } from '@/models/booking';
 import {
   EQUIPMENT_LABELS,
   ROOM_STATUS_COLORS,
@@ -22,6 +30,34 @@ export function formatBookingStatus(status: BookingStatus): string {
 
 export function getBookingStatusColor(status: BookingStatus): string {
   return BOOKING_STATUS_COLORS[status] ?? 'default';
+}
+
+export function formatCancelledReason(reason?: CancelledReason): string {
+  if (!reason) {
+    return BOOKING_STATUS_LABELS[BookingStatus.CANCELLED];
+  }
+  return CANCELLED_REASON_LABELS[reason] ?? BOOKING_STATUS_LABELS[BookingStatus.CANCELLED];
+}
+
+export function getCancelledReasonColor(reason?: CancelledReason): string {
+  if (!reason) {
+    return BOOKING_STATUS_COLORS[BookingStatus.CANCELLED];
+  }
+  return CANCELLED_REASON_COLORS[reason] ?? BOOKING_STATUS_COLORS[BookingStatus.CANCELLED];
+}
+
+export function getBookingDisplayStatus(booking: Pick<Booking, 'status' | 'cancelled_reason'>): string {
+  if (booking.status === BookingStatus.CANCELLED) {
+    return formatCancelledReason(booking.cancelled_reason);
+  }
+  return formatBookingStatus(booking.status);
+}
+
+export function getBookingDisplayColor(booking: Pick<Booking, 'status' | 'cancelled_reason'>): string {
+  if (booking.status === BookingStatus.CANCELLED) {
+    return getCancelledReasonColor(booking.cancelled_reason);
+  }
+  return getBookingStatusColor(booking.status);
 }
 
 export function formatEquipment(equipment: RoomEquipment): string {

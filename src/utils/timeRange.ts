@@ -1,5 +1,5 @@
 import dayjs, { Dayjs } from 'dayjs';
-import { BookingStatus } from '@/constants/booking';
+import { BookingStatus, CancelledReason, CHECKIN_TIMEOUT_MINUTES } from '@/constants/booking';
 import type { Booking } from '@/models/booking';
 
 export interface TimeRange {
@@ -39,8 +39,25 @@ export function doesTimeOverlap(left: TimeRange, right: TimeRange): boolean {
   return leftStart.isBefore(rightEnd) && leftEnd.isAfter(rightStart);
 }
 
-export function inferBookingStatus(booking: Pick<Booking, 'start_time' | 'end_time' | 'status'>): BookingStatus {
+export function isCheckInTimeout(booking: Pick<Booking, 'start_time' | 'checked_in' | 'status'>): boolean {
+  if (booking.checked_in) {
+    return false;
+  }
+  if (booking.status === BookingStatus.CANCELLED || booking.status === BookingStatus.ENDED) {
+    return false;
+  }
+  const now = dayjs();
+  const startTime = dayjs(booking.start_time);
+  const timeoutTime = startTime.add(CHECKIN_TIMEOUT_MINUTES, 'minute');
+  return now.isAfter(timeoutTime) && now.isBefore(dayjs(booking.start_time).add(1, 'day'));
+}
+
+export function inferBookingStatus(booking: Pick<Booking, 'start_time' | 'end_time' | 'status' | 'checked_in' | 'cancelled_reason'>): BookingStatus {
   if (booking.status === BookingStatus.CANCELLED) {
+    return BookingStatus.CANCELLED;
+  }
+
+  if (!booking.checked_in && isCheckInTimeout(booking)) {
     return BookingStatus.CANCELLED;
   }
 
@@ -52,6 +69,16 @@ export function inferBookingStatus(booking: Pick<Booking, 'start_time' | 'end_ti
     return BookingStatus.ENDED;
   }
   return BookingStatus.ONGOING;
+}
+
+export function inferCancelledReason(booking: Pick<Booking, 'start_time' | 'checked_in' | 'status' | 'cancelled_reason'>): CancelledReason | undefined {
+  if (booking.cancelled_reason) {
+    return booking.cancelled_reason;
+  }
+  if (booking.status === BookingStatus.CANCELLED && !booking.checked_in && isCheckInTimeout(booking)) {
+    return CancelledReason.TIMEOUT;
+  }
+  return undefined;
 }
 
 export function findRoomConflicts(

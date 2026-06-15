@@ -5,14 +5,15 @@ import {
   createBooking,
   getBookings,
   getLatestConflictCache,
+  releaseTimeoutBookings,
   updateBooking,
 } from '@/api/bookingApi';
-import { BOOKING_MUTABLE_STATUSES, BookingStatus } from '@/constants/booking';
-import { CONFLICT_MESSAGES } from '@/constants/messages';
+import { BOOKING_MUTABLE_STATUSES, BookingStatus, CancelledReason } from '@/constants/booking';
+import { CANCELLED_REASON_MESSAGES, CONFLICT_MESSAGES } from '@/constants/messages';
 import type { Booking, BookingDraft } from '@/models/booking';
-import { formatBookingStatus } from '@/utils/formatters';
+import { formatBookingStatus, formatCancelledReason, getBookingDisplayStatus } from '@/utils/formatters';
 import { roomflowMessage } from '@/utils/message';
-import { findRoomConflicts, inferBookingStatus } from '@/utils/timeRange';
+import { findRoomConflicts, inferBookingStatus, inferCancelledReason } from '@/utils/timeRange';
 
 interface ConflictCache {
   checkedAt?: string;
@@ -26,6 +27,7 @@ interface BookingState {
   loading: boolean;
   initialize: () => Promise<void>;
   refreshStatuses: () => void;
+  releaseTimeout: () => Promise<void>;
   create: (draft: BookingDraft) => Promise<boolean>;
   cancel: (bookingId: string) => Promise<void>;
   checkIn: (bookingId: string) => Promise<void>;
@@ -48,8 +50,28 @@ export const useBookingStore = create<BookingState>((set, get) => ({
   },
   refreshStatuses() {
     set((state) => ({
-      bookings: state.bookings.map((booking) => ({ ...booking, status: inferBookingStatus(booking) })),
+      bookings: state.bookings.map((booking) => ({
+        ...booking,
+        status: inferBookingStatus(booking),
+        cancelled_reason: inferCancelledReason(booking) ?? booking.cancelled_reason,
+      })),
     }));
+  },
+  async releaseTimeout() {
+    const beforeIds = new Set(
+      get()
+        .bookings.filter((b) => b.status !== BookingStatus.CANCELLED)
+        .map((b) => b.id),
+    );
+    const bookings = await getBookings();
+    set({ bookings });
+
+    const released = bookings.filter(
+      (b) => b.status === BookingStatus.CANCELLED && b.cancelled_reason === CancelledReason.TIMEOUT && beforeIds.has(b.id),
+    );
+    if (released.length > 0) {
+      roomflowMessage.warning(`已有 ${released.length} 个会议因超时未签到被自动释放`);
+    }
   },
   async create(draft) {
     const localConflicts = get().findConflicts(draft);
@@ -81,9 +103,16 @@ export const useBookingStore = create<BookingState>((set, get) => ({
   async cancel(bookingId) {
     const bookings = await cancelBooking(bookingId);
     set({ bookings });
-    roomflowMessage.warning(`会议已标记为${formatBookingStatus(BookingStatus.CANCELLED)}`);
+    const target = bookings.find((b) => b.id === bookingId);
+    const reason = target?.cancelled_reason ?? CancelledReason.USER;
+    roomflowMessage.warning(`会议已标记为${formatCancelledReason(reason)}`);
   },
   async checkIn(bookingId) {
+    const target = get().bookings.find((booking) => booking.id === bookingId);
+    if (target?.status === BookingStatus.CANCELLED && target?.cancelled_reason === CancelledReason.TIMEOUT) {
+      roomflowMessage.error('该会议已因超时未签到被释放，无法签到');
+      return;
+    }
     const bookings = await checkInBooking(bookingId);
     set({ bookings });
     roomflowMessage.success(`会议已签到，当前状态：${formatBookingStatus(BookingStatus.ONGOING)}`);
@@ -91,7 +120,7 @@ export const useBookingStore = create<BookingState>((set, get) => ({
   async edit(bookingId, patch) {
     const target = get().bookings.find((booking) => booking.id === bookingId);
     if (target && !BOOKING_MUTABLE_STATUSES.includes(target.status)) {
-      roomflowMessage.warning(`当前状态 ${formatBookingStatus(target.status)} 不可编辑`);
+      roomflowMessage.warning(`当前状态 ${getBookingDisplayStatus(target)} 不可编辑`);
       return;
     }
     const bookings = await updateBooking(bookingId, patch);
